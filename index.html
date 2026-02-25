@@ -1,0 +1,160 @@
+<style>
+    body { font-family: 'Outfit', sans-serif; padding: 15px; background: #000; color: #eee; margin:0; }
+    .status-panel { background: #111; padding: 18px; border-radius: 20px; border: 1px solid #222; margin-bottom: 15px; }
+    .xp-bar { background: #222; height: 6px; border-radius: 3px; margin: 12px 0 5px 0; overflow: hidden; }
+    .xp-fill { background: #00f2ff; height: 100%; transition: 0.4s; width: 0%; }
+    
+    .task-item { background: #111; padding: 15px; border-radius: 18px; margin-bottom: 12px; border: 1px solid #222; }
+    .btn-done { width: 100%; background: #00f2ff; color: #000; border: none; padding: 12px; border-radius: 12px; font-weight: 700; margin-top: 10px; }
+    .btn-done:disabled { background: #222; color: #555; }
+
+    /* Seleção de Dias */
+    .days-selector { display: flex; gap: 5px; margin: 10px 0; flex-wrap: wrap; }
+    .day-btn { padding: 5px 10px; border-radius: 5px; background: #222; font-size: 10px; cursor: pointer; border: 1px solid #333; color: #888; }
+    .day-btn.active { background: #00f2ff; color: #000; border-color: #00f2ff; }
+
+    #painel-criacao { display: none; position: fixed; inset: 0; background: #000; padding: 25px; z-index: 1000; overflow-y: auto; }
+    input, textarea { width: 100%; padding: 12px; margin: 8px 0; border-radius: 10px; background: #151515; border: 1px solid #333; color: #fff; }
+</style>
+
+<div class="status-panel">
+    <div style="display:flex; justify-content:space-between; align-items: center;">
+        <span style="font-weight:600; font-size: 18px;">LVL <span id="lvl">--</span></span> 
+        <span style="color:#00f2ff; font-weight:600; font-size: 18px;">💰 <span id="moedas">--</span></span>
+    </div>
+    <div class="xp-bar"><div class="xp-fill" id="xp-fill"></div></div>
+</div>
+
+<button onclick="document.getElementById('painel-criacao').style.display='block'" style="background: #1a1a1a; color:#00f2ff; border: 1px solid #333; padding: 12px; border-radius: 12px; margin-bottom: 15px; width: 100%; font-weight: 600;">+ NOVA TAREFA</button>
+
+<div id="lista-tarefas"></div>
+
+<div id="painel-criacao">
+    <h2 style="color:#00f2ff;">Nova Tarefa</h2>
+    <input type="text" id="in-nome" placeholder="Nome">
+    <div style="display:flex; gap:10px;">
+        <input type="number" id="in-m" placeholder="Moedas">
+        <input type="number" id="in-x" placeholder="XP">
+    </div>
+    <div style="display:flex; gap:10px;">
+        <input type="number" id="in-v" placeholder="Repetições">
+        <input type="number" id="in-l" placeholder="Limite Diário">
+    </div>
+    
+    <p style="font-size: 12px; color: #666; margin-bottom: 5px;">Dias da Semana:</p>
+    <div class="days-selector" id="create-days">
+        <div class="day-btn active" data-day="0">Dom</div>
+        <div class="day-btn active" data-day="1">Seg</div>
+        <div class="day-btn active" data-day="2">Ter</div>
+        <div class="day-btn active" data-day="3">Qua</div>
+        <div class="day-btn active" data-day="4">Qui</div>
+        <div class="day-btn active" data-day="5">Sex</div>
+        <div class="day-btn active" data-day="6">Sáb</div>
+    </div>
+
+    <textarea id="in-s" placeholder="Script JS (Ex: comboCheck('nome_combo'))" style="height: 60px;"></textarea>
+    
+    <button class="btn-done" onclick="salvarTarefa()">CRIAR TAREFA</button>
+    <button onclick="document.getElementById('painel-criacao').style.display='none'" style="width:100%; background:none; color:red; border:none; margin-top:15px;">CANCELAR</button>
+</div>
+
+<script>
+    // Lógica de seleção de dias no Modal
+    document.querySelectorAll('#create-days .day-btn').forEach(btn => {
+        btn.onclick = () => btn.classList.toggle('active');
+    });
+
+    function salvarTarefa() {
+        const diasSelecionados = [];
+        document.querySelectorAll('#create-days .day-btn.active').forEach(btn => {
+            diasSelecionados.push(parseInt(btn.dataset.day));
+        });
+
+        const nova = {
+            id: Date.now(),
+            nome: document.getElementById('in-nome').value || "Tarefa",
+            mTotal: parseFloat(document.getElementById('in-m').value) || 0,
+            xTotal: parseFloat(document.getElementById('in-x').value) || 0,
+            partes: Math.max(1, parseInt(document.getElementById('in-v').value) || 1),
+            limite: Math.max(0, parseInt(document.getElementById('in-l').value) || 0),
+            script: document.getElementById('in-s').value,
+            dias: diasSelecionados,
+            concluidas: 0,
+            hoje: 0
+        };
+        window.top.SHARED.tarefasSalvas.push(nova);
+        document.getElementById('painel-criacao').style.display='none';
+        render();
+    }
+
+    function fazer(id) {
+        const s = window.top.SHARED;
+        const t = s.tarefasSalvas.find(x => x.id === id);
+        
+        window.parent.postMessage(`window.adicionarProgresso(${t.mTotal/t.partes}, ${t.xTotal/t.partes})`, "*");
+        
+        t.concluidas++;
+        if(t.concluidas >= t.partes) {
+            t.hoje++;
+            if(t.script) window.parent.postMessage(t.script, "*");
+            t.concluidas = 0;
+        }
+        render();
+    }
+
+    // --- LÓGICA DE COMBO (Para o campo Script) ---
+    // Use assim no script da tarefa: window.checkCombo('nome_do_combo', 3, "alert('Combo Completo!')")
+    window.checkCombo = function(nome, totalNecessario, codigoFinal) {
+        if(!window.top.SHARED.combos) window.top.SHARED.combos = {};
+        if(!window.top.SHARED.combos[nome]) window.top.SHARED.combos[nome] = new Set();
+        
+        // Adiciona o ID ou Nome da tarefa atual ao set do combo
+        window.top.SHARED.combos[nome].add(nome + "_check"); 
+
+        if(window.top.SHARED.combos[nome].size >= totalNecessario) {
+            eval(codigoFinal);
+            window.top.SHARED.combos[nome] = new Set(); // Reseta o combo
+        }
+    };
+
+    function render() {
+        const s = window.top.SHARED;
+        if (!s || s.moedas === undefined) return;
+
+        document.getElementById('moedas').innerText = window.top.formatarNum(s.moedas);
+        document.getElementById('lvl').innerText = s.lvl || 1;
+        const prox = window.top.xpParaProximoNivel(s.lvl || 1);
+        document.getElementById('xp-fill').style.width = ((s.xp || 0) / prox * 100) + "%";
+
+        const diaAtual = new Date().getDay(); // 0 (Dom) a 6 (Sáb)
+        const lista = document.getElementById('lista-tarefas');
+        let html = "";
+
+        s.tarefasSalvas.forEach(t => {
+            // SÓ APARECE SE O DIA ATUAL ESTIVER NA LISTA DA TAREFA
+            if (t.dias && t.dias.includes(diaAtual)) {
+                const isFull = t.limite > 0 && t.hoje >= t.limite;
+                html += `
+                    <div class="task-item" style="opacity: ${isFull ? 0.5 : 1}">
+                        <div style="display:flex; justify-content:space-between;">
+                            <strong>${t.nome}</strong>
+                            <small>${t.hoje}/${t.limite||'∞'}</small>
+                        </div>
+                        <button class="btn-done" onclick="fazer(${t.id})" ${isFull ? 'disabled' : ''}>
+                            CLICAR (${t.concluidas}/${t.partes})
+                        </button>
+                        <div onclick="remover(${t.id})" style="color:red; font-size:10px; margin-top:5px; text-align:right;">Remover</div>
+                    </div>`;
+            }
+        });
+        lista.innerHTML = html;
+    }
+
+    function remover(id) {
+        window.top.SHARED.tarefasSalvas = window.top.SHARED.tarefasSalvas.filter(x => x.id !== id);
+        render();
+    }
+
+    setInterval(render, 1000);
+    render();
+</script>
